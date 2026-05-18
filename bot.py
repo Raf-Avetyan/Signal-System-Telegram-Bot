@@ -1290,14 +1290,23 @@ class PonchBot:
             return "Medium"
         return "Low"
 
-    def _load_scenarios_payload_safe(self, symbol, mode):
+    def _load_scenarios_payload_safe(
+        self,
+        symbol,
+        mode,
+        *,
+        allow_quick_cache=True,
+        allow_cached_fallback=True,
+        allow_stale_transient_cache=True,
+        store_cache=True,
+    ):
         symbol = str(symbol or "").strip().upper()
         mode = str(mode or "short_term").strip().lower()
         cache_key = f"{symbol}::{mode}"
         cached = dict((self.last_scenarios_payloads or {}).get(cache_key) or {})
         cached_payload = cached.get("payload") if isinstance(cached, dict) else None
         cached_age = time.time() - float((cached.get("ts") or 0) if isinstance(cached, dict) else 0)
-        if cached_payload and cached_age <= 12:
+        if allow_quick_cache and cached_payload and cached_age <= 12:
             self.last_runtime_error = None
             payload = dict(cached_payload or {})
             payload["_from_cache"] = True
@@ -1309,10 +1318,11 @@ class PonchBot:
             try:
                 payload = build_btc_scenarios_payload(symbol=symbol, mode=mode)
                 self.last_runtime_error = None
-                self.last_scenarios_payloads[cache_key] = {
-                    "ts": time.time(),
-                    "payload": payload,
-                }
+                if store_cache:
+                    self.last_scenarios_payloads[cache_key] = {
+                        "ts": time.time(),
+                        "payload": payload,
+                    }
                 return payload
             except Exception as e:
                 last_error = e
@@ -1326,13 +1336,13 @@ class PonchBot:
         cached = dict((self.last_scenarios_payloads or {}).get(cache_key) or {})
         cached_payload = cached.get("payload") if isinstance(cached, dict) else None
         cached_age = time.time() - float((cached.get("ts") or 0) if isinstance(cached, dict) else 0)
-        if cached_payload and cached_age <= 20 * 60:
+        if allow_cached_fallback and cached_payload and cached_age <= 20 * 60:
             self.last_runtime_error = None
             payload = dict(cached_payload or {})
             payload["_from_cache"] = True
             payload["_cache_age_sec"] = cached_age
             return payload
-        if transient and cached_payload and cached_age <= 12 * 60 * 60:
+        if allow_stale_transient_cache and transient and cached_payload and cached_age <= 12 * 60 * 60:
             self.last_runtime_error = last_error
             payload = dict(cached_payload or {})
             payload["_from_cache"] = True
@@ -1341,6 +1351,16 @@ class PonchBot:
             return payload
         self.last_runtime_error = last_error
         raise last_error if last_error is not None else RuntimeError("Could not build scenarios payload.")
+
+    def _load_chat_scenarios_payload_safe(self, symbol, mode):
+        return self._load_scenarios_payload_safe(
+            symbol,
+            mode,
+            allow_quick_cache=False,
+            allow_cached_fallback=False,
+            allow_stale_transient_cache=False,
+            store_cache=True,
+        )
 
     def _build_runtime_chart_fallback(self, symbol, mode="short_term", style="normal", error=None):
         symbol = str(symbol or "").strip().upper()
@@ -1719,7 +1739,7 @@ class PonchBot:
     def _build_probability_breakdown_answer(self, text, fallback_symbol=None):
         symbol = (self._extract_symbol_from_text(text) or str(fallback_symbol or "").strip().upper() or "BTCUSDT")
         mode = self._extract_analysis_mode(text)
-        payload = self._load_scenarios_payload_safe(symbol, mode)
+        payload = self._load_chat_scenarios_payload_safe(symbol, mode)
         best_long, best_short = self._payload_best_scenarios(payload)
         lower = str(text or "").lower()
         focus = best_long
@@ -1758,7 +1778,7 @@ class PonchBot:
 
     def _build_funding_overview_answer(self, text, fallback_symbol=None):
         symbol = (self._extract_symbol_from_text(text) or str(fallback_symbol or "").strip().upper() or "BTCUSDT")
-        payload = self._load_scenarios_payload_safe(symbol, self._extract_analysis_mode(text))
+        payload = self._load_chat_scenarios_payload_safe(symbol, self._extract_analysis_mode(text))
         funding_rate = float(payload.get("funding_rate") or 0.0)
         try:
             raw = BitunixFuturesClient().get_funding_rate(symbol)
@@ -1823,7 +1843,7 @@ class PonchBot:
 
     def _build_no_trade_answer(self, text, fallback_symbol=None):
         symbol = (self._extract_symbol_from_text(text) or str(fallback_symbol or "").strip().upper() or "BTCUSDT")
-        payload = self._load_scenarios_payload_safe(symbol, self._extract_analysis_mode(text))
+        payload = self._load_chat_scenarios_payload_safe(symbol, self._extract_analysis_mode(text))
         best_long, best_short = self._payload_best_scenarios(payload)
         lower = str(text or "").lower()
         requested_side = "SHORT" if "short" in lower and "long" not in lower else ("LONG" if "long" in lower and "short" not in lower else "")
@@ -1907,7 +1927,7 @@ class PonchBot:
 
     def _build_trade_coaching_answer(self, text, fallback_symbol=None):
         symbol = (self._extract_symbol_from_text(text) or str(fallback_symbol or "").strip().upper() or "BTCUSDT")
-        payload = self._load_scenarios_payload_safe(symbol, self._extract_analysis_mode(text))
+        payload = self._load_chat_scenarios_payload_safe(symbol, self._extract_analysis_mode(text))
         best_long, best_short = self._payload_best_scenarios(payload)
         lower = str(text or "").lower()
         side = "LONG" if "long" in lower else ("SHORT" if "short" in lower else str((best_long or {}).get("side") or "LONG"))
@@ -1944,7 +1964,7 @@ class PonchBot:
 
     def _build_trade_review_answer(self, text, fallback_symbol=None, recent_ctx=None):
         symbol = (self._extract_symbol_from_text(text) or str(fallback_symbol or "").strip().upper() or str((dict(recent_ctx or {}).get('symbol') or 'BTCUSDT')).strip().upper())
-        payload = self._load_scenarios_payload_safe(symbol, self._extract_analysis_mode(text, recent_ctx=recent_ctx))
+        payload = self._load_chat_scenarios_payload_safe(symbol, self._extract_analysis_mode(text, recent_ctx=recent_ctx))
         best_long, best_short = self._payload_best_scenarios(payload)
         tf_map = payload.get("tf_map") or {}
         current_price = float(payload.get("current_price") or 0.0)
@@ -2010,7 +2030,7 @@ class PonchBot:
             or "BTCUSDT"
         )
         mode = self._extract_analysis_mode(text, recent_ctx=recent_ctx)
-        payload = self._load_scenarios_payload_safe(symbol, mode)
+        payload = self._load_chat_scenarios_payload_safe(symbol, mode)
         current_price = float(payload.get("current_price") or 0.0)
         side = self._infer_followup_side(text, recent_ctx=recent_ctx) or "SHORT"
         scenarios = [
@@ -2081,7 +2101,7 @@ class PonchBot:
 
         payloads = []
         for symbol in symbols:
-            payloads.append((symbol, self._load_scenarios_payload_safe(symbol, self._extract_analysis_mode(text))))
+            payloads.append((symbol, self._load_chat_scenarios_payload_safe(symbol, self._extract_analysis_mode(text))))
 
         def _score_payload(payload):
             best_long, best_short = self._payload_best_scenarios(payload)
@@ -6176,7 +6196,7 @@ class PonchBot:
         mode = str(mode or self._extract_analysis_mode(text) or "short_term").strip().lower()
         style = str(style or "normal").strip().lower()
         try:
-            payload = self._load_scenarios_payload_safe(symbol, mode)
+            payload = self._load_chat_scenarios_payload_safe(symbol, mode)
         except Exception as e:
             fallback = self._build_runtime_chart_fallback(symbol, mode=mode, style=style, error=e)
             if fallback:
