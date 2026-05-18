@@ -833,6 +833,9 @@ class PonchBot:
             "TRADE", "TRADING", "WAIT", "WAITING", "HERE", "THERE", "THIS", "THAT",
             "MARKET", "COACHING", "REVIEW", "ANALYSIS", "ANALYZE", "ANSWER",
             "COIN", "TOKEN", "FROM", "WITH", "THEN", "NOW",
+            "AND", "ANY", "ARE", "YES", "FOR", "THE", "YOU", "YOUR",
+            "PLAN", "PLANS", "IDEA", "IDEAS", "UPCOMING", "SESSION", "ASIA",
+            "YAHOO", "PONCH",
         }
         if candidate in blocked:
             return False
@@ -862,7 +865,7 @@ class PonchBot:
         found = []
 
         def _push(symbol):
-            symbol = str(symbol or "").strip().upper()
+            symbol = self._sanitize_chat_symbol(symbol, fallback="")
             if symbol and symbol not in found:
                 found.append(symbol)
 
@@ -2133,7 +2136,12 @@ class PonchBot:
         style = self._extract_explain_style(prompt, recent_ctx=recent_ctx)
         mode = self._extract_analysis_mode(prompt, recent_ctx=recent_ctx)
         lower = str(prompt or "").lower()
-        fallback_symbol = self._extract_symbol_from_text(prompt) or fallback_symbol or "BTCUSDT"
+        fallback_symbol = (
+            self._extract_symbol_from_text(prompt)
+            or self._sanitize_chat_symbol(recent_ctx.get("symbol"), fallback="")
+            or str(fallback_symbol or "").strip().upper()
+            or "BTCUSDT"
+        )
 
         def _feature_result(answer, symbol, intent_name):
             answer = str(answer or "").strip()
@@ -5390,6 +5398,8 @@ class PonchBot:
             return ""
         has_plan_words = self._intent_has_any_normalized(normalized, [
             "game plan", "session plan", "trading plan", "plan for session",
+            "plans", "plan", "ideas", "idea", "what to do", "what should i do",
+            "upcoming asia", "upcoming london", "upcoming new york", "upcoming ny",
         ])
         has_session_words = self._intent_has_any_normalized(normalized, [
             "session", "asia", "london", "new york", "ny",
@@ -6148,7 +6158,7 @@ class PonchBot:
         raw = str(text or "").upper()
         match = re.search(r"\b([A-Z]{2,10}USDT)\b", raw)
         if match:
-            return match.group(1)
+            return self._sanitize_chat_symbol(match.group(1), fallback="")
         aliases = self._symbol_alias_map()
         ambiguous_aliases = {"NEAR", "LINK", "TON"}
         for key, value in aliases.items():
