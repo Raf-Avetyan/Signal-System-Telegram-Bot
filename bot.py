@@ -84,6 +84,8 @@ from config import (
     MULTI_EXCHANGE_FUNDING_SCORE_BONUS, MULTI_EXCHANGE_FUNDING_DISAGREE_PENALTY,
     MULTI_EXCHANGE_FUNDING_BLOCK_MIN_AGREE, MULTI_EXCHANGE_LIQ_SCORE_BONUS,
     NEWS_FILTER_ENABLED, get_active_news_blackout, is_ny_market_holiday,
+    FRED_NEWS_ENABLED, FRED_API_KEY, FRED_REFRESH_SEC,
+    FRED_BLOCK_BEFORE_MIN, FRED_BLOCK_AFTER_MIN, FRED_IMPORTANT_RELEASE_KEYWORDS,
     TRADING_ECONOMICS_NEWS_ENABLED, TRADING_ECONOMICS_API_KEY,
     TRADING_ECONOMICS_COUNTRIES, TRADING_ECONOMICS_MIN_IMPORTANCE,
     TRADING_ECONOMICS_REFRESH_SEC, TRADING_ECONOMICS_BLOCK_BEFORE_MIN,
@@ -119,7 +121,7 @@ from data import (
     fetch_open_interest, fetch_binance_open_interest, fetch_bybit_open_interest, fetch_bitget_open_interest,
     fetch_liquidations, fetch_global_indicators, fetch_order_book, fetch_binance_order_book,
     fetch_bybit_order_book, fetch_bitget_order_book,
-    fetch_trading_economics_calendar, parse_gemini_trade_instruction, ask_gemini_trade_question,
+    fetch_trading_economics_calendar, fetch_fred_release_dates, parse_gemini_trade_instruction, ask_gemini_trade_question,
     ask_gemini_trade_question_with_image,
     fetch_last_price, fetch_markettwits_posts
 )
@@ -8017,13 +8019,14 @@ class PonchBot:
             end = news_blackout.get("end")
             end_txt = end.astimezone(timezone.utc).strftime("%H:%M UTC") if isinstance(end, datetime) else "active"
             return f"There is an active news block for {label} from {source} until {end_txt}."
-        if TRADING_ECONOMICS_NEWS_ENABLED:
+        if FRED_NEWS_ENABLED or TRADING_ECONOMICS_NEWS_ENABLED:
             self._refresh_live_news_events(now)
             upcoming = [event for event in self.live_news_events if event.get("datetime") and event["datetime"] >= now]
             if upcoming:
                 next_event = upcoming[0]
                 event_dt = next_event["datetime"].astimezone(timezone.utc).strftime("%d %b %H:%M UTC")
-                return f"The next high-impact US event is {next_event['event']} at {event_dt}."
+                source = str(next_event.get("source") or "live news")
+                return f"The next high-impact US event is {next_event['event']} at {event_dt} from {source}."
             self._refresh_markettwits_events(now)
             if self.markettwits_events:
                 latest = self.markettwits_events[0]
@@ -8639,6 +8642,34 @@ class PonchBot:
         else:
             self.last_markettwits_error = "No recent public posts were returned from the channel page."
 
+    def _fred_release_keyword_match(self, release_name):
+        name = str(release_name or "").strip()
+        lower = name.lower()
+        for keyword in FRED_IMPORTANT_RELEASE_KEYWORDS:
+            key = str(keyword or "").strip()
+            if key and key.lower() in lower:
+                return key
+        return ""
+
+    def _fred_release_event_time(self, release_name):
+        lower = str(release_name or "").lower()
+        # Default to the common 8:30 ET US macro release slot.
+        if "federal open market committee" in lower or "fomc" in lower:
+            return 14, 0
+        if "ism" in lower:
+            return 10, 0
+        return 8, 30
+
+    def _fred_release_datetime(self, date_str, release_name):
+        try:
+            date_obj = datetime.strptime(str(date_str or "").strip(), "%Y-%m-%d")
+        except Exception:
+            return None
+        hour, minute = self._fred_release_event_time(release_name)
+        ny_tz = ZoneInfo("America/New_York")
+        local_dt = datetime(date_obj.year, date_obj.month, date_obj.day, hour, minute, tzinfo=ny_tz)
+        return local_dt.astimezone(timezone.utc)
+
     def _get_markettwits_blackout(self, now):
         if not MARKETTWITS_NEWS_ENABLED or not NEWS_FILTER_ENABLED:
             return None
@@ -8661,10 +8692,57 @@ class PonchBot:
         return None
 
     def _refresh_live_news_events(self, now):
-        if not TRADING_ECONOMICS_NEWS_ENABLED or not NEWS_FILTER_ENABLED:
+        if not NEWS_FILTER_ENABLED:
             return
         current_ts = time.time()
-        if self.live_news_events and (current_ts - self.last_live_news_refresh) < max(60, TRADING_ECONOMICS_REFRESH_SEC):
+        refresh_sec = FRED_REFRESH_SEC if FRED_NEWS_ENABLED else TRADING_ECONOMICS_REFRESH_SEC
+        if self.last_live_news_refresh and (current_ts - self.last_live_news_refresh) < max(60, refresh_sec):
+            return
+        if FRED_NEWS_ENABLED:
+            if not FRED_API_KEY:
+                self.live_news_events = []
+                self.last_live_news_refresh = current_ts
+                self.last_live_news_error = "FRED API key is missing."
+                return
+            now_utc = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+            realtime_start = now_utc.strftime("%Y-%m-%d")
+            rows = fetch_fred_release_dates(
+                api_key=FRED_API_KEY,
+                realtime_start=realtime_start,
+                limit=1000,
+            )
+            parsed = []
+            seen = set()
+            for item in rows or []:
+                release_name = str(item.get("release_name") or "").strip()
+                matched_keyword = self._fred_release_keyword_match(release_name)
+                if not matched_keyword:
+                    continue
+                event_dt = self._fred_release_datetime(item.get("date"), release_name)
+                if not event_dt or event_dt < (now_utc - timedelta(days=1)):
+                    continue
+                key = (release_name, event_dt.isoformat())
+                if key in seen:
+                    continue
+                seen.add(key)
+                parsed.append({
+                    "datetime": event_dt,
+                    "event": release_name,
+                    "country": "United States",
+                    "importance": 3,
+                    "source": "FRED",
+                    "matched_keyword": matched_keyword,
+                })
+            self.live_news_events = sorted(parsed, key=lambda row: row["datetime"])
+            self.last_live_news_refresh = current_ts
+            self.last_live_news_error = None if parsed else "FRED returned no upcoming major US release dates."
+            return
+        if not TRADING_ECONOMICS_NEWS_ENABLED:
+            return
+        if not TRADING_ECONOMICS_API_KEY or str(TRADING_ECONOMICS_API_KEY).strip().lower() == "guest:guest":
+            self.live_news_events = []
+            self.last_live_news_refresh = current_ts
+            self.last_live_news_error = "TradingEconomics API key is missing or still set to guest:guest."
             return
         events = fetch_trading_economics_calendar(
             api_key=TRADING_ECONOMICS_API_KEY,
@@ -8688,21 +8766,30 @@ class PonchBot:
             })
         self.live_news_events = sorted(parsed, key=lambda row: row["datetime"])
         self.last_live_news_refresh = current_ts
-        self.last_live_news_error = None if parsed or events == [] else "No parsable events returned."
+        if parsed:
+            self.last_live_news_error = None
+        elif events:
+            self.last_live_news_error = "TradingEconomics returned events, but none were parsable."
+        else:
+            self.last_live_news_error = "TradingEconomics returned no live events."
 
     def _get_live_news_blackout(self, now):
-        if not TRADING_ECONOMICS_NEWS_ENABLED or not NEWS_FILTER_ENABLED:
+        if not NEWS_FILTER_ENABLED:
             return None
         self._refresh_live_news_events(now)
-        before = timedelta(minutes=max(0, TRADING_ECONOMICS_BLOCK_BEFORE_MIN))
-        after = timedelta(minutes=max(0, TRADING_ECONOMICS_BLOCK_AFTER_MIN))
+        if FRED_NEWS_ENABLED:
+            before = timedelta(minutes=max(0, FRED_BLOCK_BEFORE_MIN))
+            after = timedelta(minutes=max(0, FRED_BLOCK_AFTER_MIN))
+        else:
+            before = timedelta(minutes=max(0, TRADING_ECONOMICS_BLOCK_BEFORE_MIN))
+            after = timedelta(minutes=max(0, TRADING_ECONOMICS_BLOCK_AFTER_MIN))
         now_utc = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
         for event in self.live_news_events:
             start = event["datetime"] - before
             end = event["datetime"] + after
             if start <= now_utc <= end:
                 return {
-                    "source": "TRADING_ECONOMICS",
+                    "source": str(event.get("source") or "LIVE_NEWS"),
                     "label": event["event"],
                     "country": event["country"],
                     "importance": event["importance"],
@@ -8731,7 +8818,7 @@ class PonchBot:
             manual = dict(manual)
             manual["source"] = "MANUAL"
             return manual
-        if TRADING_ECONOMICS_NEWS_ENABLED:
+        if FRED_NEWS_ENABLED or TRADING_ECONOMICS_NEWS_ENABLED:
             self._refresh_live_news_events(now)
             before = timedelta(minutes=max(0, FIVE_MIN_NEWS_BLOCK_BEFORE_MIN))
             after = timedelta(minutes=max(0, FIVE_MIN_NEWS_BLOCK_AFTER_MIN))
@@ -8741,7 +8828,7 @@ class PonchBot:
                 end = event["datetime"] + after
                 if start <= now_utc <= end:
                     return {
-                        "source": "TRADING_ECONOMICS_5M",
+                        "source": f"{str(event.get('source') or 'LIVE_NEWS')}_5M",
                         "label": event["event"],
                         "country": event["country"],
                         "importance": event["importance"],

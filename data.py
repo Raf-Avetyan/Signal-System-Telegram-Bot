@@ -135,6 +135,10 @@ def fetch_trading_economics_calendar(api_key, countries="united states", importa
     """
     if not api_key:
         return []
+    if str(api_key).strip().lower() == "guest:guest":
+        # The old public guest credential is no longer reliable for this endpoint.
+        # Skip the request entirely instead of spamming 410 errors.
+        return []
 
     countries_path = quote(str(countries).strip(), safe=",")
     url = f"https://api.tradingeconomics.com/calendar/country/{countries_path}"
@@ -149,6 +153,36 @@ def fetch_trading_economics_calendar(api_key, countries="united states", importa
         return data if isinstance(data, list) else []
     except Exception as e:
         print(f"[NEWS ERROR] TradingEconomics fetch failed: {e}")
+        return []
+
+
+def fetch_fred_release_dates(api_key, realtime_start=None, realtime_end=None, limit=1000):
+    """
+    Fetch FRED economic release dates.
+    Returns a list of release_date rows or [] on failure.
+    """
+    if not api_key:
+        return []
+    url = "https://api.stlouisfed.org/fred/releases/dates"
+    params = {
+        "api_key": str(api_key).strip(),
+        "file_type": "json",
+        "limit": int(limit or 1000),
+        "order_by": "release_date",
+        "sort_order": "asc",
+    }
+    if realtime_start:
+        params["realtime_start"] = str(realtime_start)
+    if realtime_end:
+        params["realtime_end"] = str(realtime_end)
+    try:
+        resp = requests.get(url, params=params, timeout=20)
+        resp.raise_for_status()
+        data = resp.json()
+        rows = data.get("release_dates") if isinstance(data, dict) else None
+        return rows if isinstance(rows, list) else []
+    except Exception as e:
+        print(f"[NEWS ERROR] FRED fetch failed: {e}")
         return []
 
 

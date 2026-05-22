@@ -585,6 +585,19 @@ MARKETTWITS_REFRESH_SEC = int(os.getenv("MARKETTWITS_REFRESH_SEC", "60"))
 MARKETTWITS_LOOKBACK_HOURS = int(os.getenv("MARKETTWITS_LOOKBACK_HOURS", "12"))
 MARKETTWITS_BLOCK_AFTER_MIN = int(os.getenv("MARKETTWITS_BLOCK_AFTER_MIN", "45"))
 MARKETTWITS_MIN_BLOCK_SCORE = int(os.getenv("MARKETTWITS_MIN_BLOCK_SCORE", "9"))
+FRED_NEWS_ENABLED = os.getenv("FRED_NEWS_ENABLED", "true").strip().lower() == "true"
+FRED_API_KEY = os.getenv("FRED_API_KEY", "").strip()
+FRED_REFRESH_SEC = int(os.getenv("FRED_REFRESH_SEC", "21600"))
+FRED_BLOCK_BEFORE_MIN = int(os.getenv("FRED_BLOCK_BEFORE_MIN", "60"))
+FRED_BLOCK_AFTER_MIN = int(os.getenv("FRED_BLOCK_AFTER_MIN", "30"))
+FRED_IMPORTANT_RELEASE_KEYWORDS = tuple(
+    part.strip()
+    for part in os.getenv(
+        "FRED_IMPORTANT_RELEASE_KEYWORDS",
+        "Consumer Price Index|Personal Income and Outlays|Employment Situation|Gross Domestic Product|Producer Price Index|Advance Monthly Sales for Retail and Food Services|Job Openings and Labor Turnover Survey|ISM Manufacturing PMI|ISM Services PMI|Federal Open Market Committee",
+    ).split("|")
+    if part.strip()
+)
 TRADING_ECONOMICS_NEWS_ENABLED = os.getenv("TRADING_ECONOMICS_NEWS_ENABLED", "true").strip().lower() == "true"
 TRADING_ECONOMICS_API_KEY = os.getenv("TRADING_ECONOMICS_API_KEY", "guest:guest").strip()
 TRADING_ECONOMICS_COUNTRIES = os.getenv("TRADING_ECONOMICS_COUNTRIES", "united states").strip()
