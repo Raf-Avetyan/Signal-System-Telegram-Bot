@@ -569,7 +569,7 @@ FAST_MOVE_COOLDOWN  = 14400      # 4 hours
 SESSIONS = {
     "ASIA":   {"open": 0.0,  "close": 8.0},
     "LONDON": {"open": 8.0,  "close": 16.0},
-    "NY":     {"open": 13.5, "close": 20.0}, # Stock Market: 9:30 AM - 4:00 PM ET
+    "JEW YORK":     {"open": 13.5, "close": 20.0}, # Stock Market: 9:30 AM - 4:00 PM ET
 }
 
 NEWS_FILTER_ENABLED = os.getenv("NEWS_FILTER_ENABLED", "true").strip().lower() == "true"
