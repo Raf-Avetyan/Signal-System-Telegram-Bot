@@ -197,6 +197,7 @@ class PonchBot:
         self.last_education_post_date = state.get("last_education_post_date")
         self.last_education_post_slot = state.get("last_education_post_slot")
         self.education_category_indices = state.get("education_category_indices", {}) or {}
+        self.last_education_topic = state.get("last_education_topic", "")
         self.last_today_wins_batch_date = state.get("last_today_wins_batch_date")
         self.pending_stop_liq_watches = state.get("pending_stop_liq_watches", {})
         self.scenario_trade_cooldowns = state.get("scenario_trade_cooldowns", {})
@@ -4630,6 +4631,13 @@ class PonchBot:
         match = re.search(r"Topic:\s*([^<]+)</blockquote>", str(post_html or ""), flags=re.IGNORECASE)
         return str(match.group(1)).strip() if match else ""
 
+    @staticmethod
+    def _education_topic_base(post_html):
+        topic = PonchBot._education_topic_from_post(post_html)
+        if "|" in topic:
+            topic = topic.split("|", 1)[0].strip()
+        return topic
+
     def _classify_education_post(self, post_html):
         topic = self._education_topic_from_post(post_html).lower()
         if not topic:
@@ -4686,9 +4694,17 @@ class PonchBot:
         category = self._education_slot_category(now)
         grouped = self._education_posts_by_category()
         category_posts = list(grouped.get(category) or [])
+        last_topic_base = str(self.last_education_topic or "").strip()
         if category_posts:
             idx = int((self.education_category_indices or {}).get(category, 0) or 0) % len(category_posts)
             chosen_post = category_posts[idx]
+            if len(category_posts) > 1 and last_topic_base:
+                for offset in range(len(category_posts)):
+                    candidate = category_posts[(idx + offset) % len(category_posts)]
+                    if self._education_topic_base(candidate) != last_topic_base:
+                        chosen_post = candidate
+                        idx = (idx + offset) % len(category_posts)
+                        break
             self.education_category_indices[category] = idx + 1
         else:
             idx = int(self.education_post_index or 0) % len(posts)
@@ -4699,6 +4715,7 @@ class PonchBot:
             chat_id=self._signal_chat_id(),
             message_thread_id=self._general_thread_id(),
         )
+        self.last_education_topic = self._education_topic_base(chosen_post)
         self.education_post_index = int(self.education_post_index or 0) + 1
         self._save_state()
 
@@ -10493,6 +10510,7 @@ class PonchBot:
                 "last_education_post_date": self.last_education_post_date,
                 "last_education_post_slot": self.last_education_post_slot,
                 "education_category_indices": self.education_category_indices,
+                "last_education_topic": self.last_education_topic,
                 "last_today_wins_batch_date": self.last_today_wins_batch_date,
                 "pending_stop_liq_watches": self.pending_stop_liq_watches,
                 "scenario_trade_cooldowns": self.scenario_trade_cooldowns,
@@ -11945,6 +11963,13 @@ class PonchBot:
             print(f"  [TRADE] Skipped signal {sig_obj.get('type')} {sig_obj.get('side')}: executor disabled")
             return
         meta = (sig_obj or {}).get("meta") or {}
+        strategy = str(sig_obj.get("strategy") or meta.get("strategy") or "").upper()
+        if strategy == "SMART_MONEY_LIQUIDITY" and not self._is_hedge_signal(sig_obj):
+            print(
+                f"  [TRADE] Skipped signal {sig_obj.get('type')} {sig_obj.get('side')}: "
+                "SMART_MONEY_LIQUIDITY is Telegram-only and disabled for live Bitunix auto-trading"
+            )
+            return
         if not bool(meta.get("allow_live_trade", False)) and not self._is_hedge_signal(sig_obj):
             print(
                 f"  [TRADE] Skipped signal {sig_obj.get('type')} {sig_obj.get('side')}: "
@@ -12540,8 +12565,8 @@ class PonchBot:
             elif evt["type"] == "CONFIRMED":
                 trigger_label = str(evt.get("trigger_label") or evt.get("trigger") or "Momentum Exit")
                 if str(evt.get("strategy", "")).upper() == "SMART_MONEY_LIQUIDITY":
-                    score = max(8, len(evt.get("reasons", [])) + 3)
                     reasons = list(evt.get("reasons", []))
+                    score = 4.8 + min(2.2, 0.35 * len(reasons))
                 else:
                     # --- Calculate Signal Strength Score ---
                     score, reasons = calculate_signal_score(
@@ -12986,6 +13011,8 @@ class PonchBot:
                 sent_label = "Smart Money Confirmed" if str(evt.get("strategy", "")).upper() == "SMART_MONEY_LIQUIDITY" else "Scalp Confirmed"
                 self._record_signal_sent("SMART_MONEY" if str(evt.get("strategy", "")).upper() == "SMART_MONEY_LIQUIDITY" else f"SCALP_{tf}", now=now)
                 print(f"  [TG] {'Skipped' if self.is_booting else 'Sent'} {sent_label} [{tf}] {evt['side']} @ {evt['entry']:,.2f}")
+                strategy_name = str(evt.get("strategy", "MOMENTUM")).upper()
+                allow_live_trade = bool(grade_info.get("allow_trade")) and strategy_name != "SMART_MONEY_LIQUIDITY"
 
                 # Log signal for performance tracking
                 self.tracker.log_signal(
@@ -13005,7 +13032,7 @@ class PonchBot:
                         "score": score,
                         "trend": self.macro_trend,
                         "trigger": trigger_label,
-                        "strategy": evt.get("strategy", "MOMENTUM"),
+                        "strategy": strategy_name,
                         "reasons": reasons,
                         "size": dyn_size,
                         "tp_liq_prob": tp_liq["prob"] if tp_liq else None,
@@ -13014,7 +13041,7 @@ class PonchBot:
                         "quality_grade": grade_info.get("grade"),
                         "quality_grade_reason": grade_info.get("grade_reason"),
                         "quality_score_adjusted": grade_info.get("adjusted_score"),
-                        "allow_live_trade": grade_info.get("allow_trade"),
+                        "allow_live_trade": allow_live_trade,
                         "allow_post": grade_info.get("allow_post"),
                         "trend_aligned": grade_info.get("trend_aligned"),
                         "countertrend": grade_info.get("countertrend"),
@@ -13025,6 +13052,7 @@ class PonchBot:
                 self.tracker.signals[-1]["signal_size_pct"] = dyn_size
                 self.tracker.signals[-1]["public_signal_is_photo"] = True
                 self._apply_grade_to_signal(self.tracker.signals[-1], grade_info)
+                self.tracker.signals[-1].setdefault("meta", {})["allow_live_trade"] = allow_live_trade
                 reinforcement_mode, owner_sig = self._prepare_same_side_signal_behavior(
                     self.tracker.signals[-1],
                     self._find_active_primary_same_side_execution(evt["side"], SYMBOL),

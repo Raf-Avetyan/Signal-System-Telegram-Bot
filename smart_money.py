@@ -530,6 +530,20 @@ def _pick_take_profits(side: str, entry: float, sl: float, levels: Dict[str, flo
     if tp3 is None:
         tp3 = unique[min(2, len(unique) - 1)][1]
 
+    raw_targets = [float(tp1), float(tp2), float(tp3)]
+    if side == "LONG":
+        ordered_targets = sorted(raw_targets)
+    else:
+        ordered_targets = sorted(raw_targets, reverse=True)
+    tp1, tp2, tp3 = ordered_targets
+
+    if side == "LONG":
+        if not (tp1 > entry and tp2 > entry and tp3 > entry):
+            return None
+    else:
+        if not (tp1 < entry and tp2 < entry and tp3 < entry):
+            return None
+
     rr_tp2 = abs(tp2 - entry) / risk
     if rr_tp2 < SMART_MONEY_MIN_RR:
         return None

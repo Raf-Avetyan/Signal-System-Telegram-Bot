@@ -391,6 +391,20 @@ def _technical_topic_posts(module_title, topic, lesson, example_one, example_two
 
 def _technical_topic_content(module_title, topic):
     topic_lower = str(topic or "").lower()
+    if topic_lower.startswith("11.") or "candlestick" in topic_lower:
+        return (
+            "Candlestick structure matters because every candle tells a small story about who controlled the move, how aggressively they pushed, and whether that push held into the close.",
+            "On BTC, a strong bullish candle near support is not just green color. The useful read is that buyers defended the level, closed near the high, and left little upper wick, which often means sellers failed to push back before the candle ended.",
+            "On ETH, a candle with a long wick and weak body into resistance often means price explored higher but could not hold there. That kind of candle becomes much more meaningful if it appears after a sweep, at resistance, or right before a reclaim failure.",
+            "The real lesson is to read body, wick, and close location together. A candle only becomes actionable when its story matches the level, structure, and trade idea around it.",
+        )
+    if "hh, hl, lh, ll" in topic_lower or "market structure" in topic_lower or "structure" in topic_lower:
+        return (
+            "Market structure is the map of whether price is advancing, correcting, or breaking down. The labels matter only because they help decide which side has priority.",
+            "On BTC, a bullish structure usually means higher highs and higher lows are still intact, so a dip into support is treated as a continuation opportunity until that pattern breaks.",
+            "On ETH, a bearish structure becomes clearer when lower highs keep failing at resistance and the last higher low finally breaks. That tells you the market is no longer just pulling back, it is actually changing character.",
+            "The practical edge is simple: structure tells you whether to buy pullbacks, sell rallies, or stay flat until price proves a new direction.",
+        )
     custom = [
         (
             ["fvg", "fair value gap"],
