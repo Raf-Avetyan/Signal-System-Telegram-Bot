@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.venv
+.idea
+.agents
+__pycache__/
+*.pyc
+bot.lock
+*.png
+*.jpg
+desktop.ini
