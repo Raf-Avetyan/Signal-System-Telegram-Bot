@@ -84,7 +84,11 @@ from config import (
     SMART_MONEY_LTF_SWEEP_LOOKBACK,
     SMART_MONEY_MAX_TRADES_PER_DAY,
     SMART_MONEY_MAX_EXECUTION_CANDLE_RISK_RATIO_BY_TF,
+    SMART_MONEY_MAX_TP3_DISTANCE_PCT,
+    SMART_MONEY_MAX_TP3_R,
+    SMART_MONEY_MIN_TARGET_GAP_R,
     SMART_MONEY_MIN_RR,
+    SMART_MONEY_MIN_TP1_R,
     SMART_MONEY_OB_LOOKBACK,
     SMART_MONEY_POST_SWEEP_CONFIRM_BARS,
     SMART_MONEY_RISK_PCT,
@@ -92,6 +96,18 @@ from config import (
     SMART_MONEY_SWING_PIVOT_BARS,
     get_adjusted_sessions,
 )
+
+
+def _r_to_price(side: str, entry: float, risk: float, r_value: float) -> float:
+    if side == "LONG":
+        return float(entry + risk * r_value)
+    return float(entry - risk * r_value)
+
+
+def _price_to_r(entry: float, risk: float, price: float) -> float:
+    if risk <= 0:
+        return 0.0
+    return abs(float(price) - float(entry)) / risk
 
 
 def _in_allowed_session(now: datetime) -> Optional[str]:
@@ -496,52 +512,71 @@ def _pick_ltf_data(data: Dict[str, pd.DataFrame], execution_tf: str) -> Tuple[Op
 
 def _pick_take_profits(side: str, entry: float, sl: float, levels: Dict[str, float], data: Dict[str, pd.DataFrame], session_range: Optional[Dict[str, float]]) -> Optional[Dict[str, float]]:
     candidates = _liquidity_candidates(side, levels, data, session_range)
-    if not candidates:
-        return None
-
     risk = abs(entry - sl)
     if risk <= 0:
         return None
+    max_distance_r = (float(entry) * max(0.0, float(SMART_MONEY_MAX_TP3_DISTANCE_PCT)) / 100.0) / risk
+    cap_r = min(float(SMART_MONEY_MAX_TP3_R), max_distance_r)
+    min_tp1_r = max(0.1, float(SMART_MONEY_MIN_TP1_R))
+    min_gap_r = max(0.05, float(SMART_MONEY_MIN_TARGET_GAP_R))
+    min_tp2_r = max(float(SMART_MONEY_MIN_RR), min_tp1_r + min_gap_r)
+    min_tp3_r = min_tp2_r + min_gap_r
+    if cap_r < min_tp3_r:
+        return None
 
     if side == "LONG":
-        directional = sorted((name, price) for name, price in candidates if price > entry)
+        directional = sorted((name, price) for name, price in candidates if entry < price <= _r_to_price(side, entry, risk, cap_r))
     else:
-        directional = sorted(((name, price) for name, price in candidates if price < entry), key=lambda x: x[1], reverse=True)
-    if not directional:
-        return None
+        directional = sorted(
+            ((name, price) for name, price in candidates if _r_to_price(side, entry, risk, cap_r) <= price < entry),
+            key=lambda x: x[1],
+            reverse=True,
+        )
 
     unique: List[Tuple[str, float]] = []
     for name, price in directional:
         if not unique or abs(price - unique[-1][1]) / entry > 0.0008:
             unique.append((name, price))
 
-    tp1_name, tp1 = unique[0]
-    tp2 = None
-    tp3 = None
+    def pick_at_or_after(required_r: float, preferred_names: Optional[set[str]] = None) -> Tuple[str, float, float]:
+        preferred_names = preferred_names or set()
+        fallback = ("synthetic", _r_to_price(side, entry, risk, required_r), required_r)
+        for name, price in unique:
+            candidate_r = _price_to_r(entry, risk, price)
+            if candidate_r + 1e-9 < required_r or candidate_r > cap_r:
+                continue
+            if preferred_names and name not in preferred_names and not any(token in name for token in preferred_names):
+                fallback = (name, price, candidate_r)
+                continue
+            return name, price, candidate_r
+        return fallback
 
-    for name, price in unique[1:]:
-        if tp2 is None and (("1h_" in name) or ("4h_" in name) or name in {"PDH", "PWH", "PMH", "PDL", "PWL", "PML"}):
-            tp2 = price
-        if tp3 is None and name.startswith("SESSION_"):
-            tp3 = price
+    tp1_name, tp1, tp1_r = pick_at_or_after(min_tp1_r)
+    tp2_name, tp2, tp2_r = pick_at_or_after(
+        max(min_tp2_r, tp1_r + min_gap_r),
+        {"1h_", "4h_", "PDH", "PWH", "PMH", "PDL", "PWL", "PML"},
+    )
+    tp3_name, tp3, tp3_r = pick_at_or_after(
+        max(min_tp3_r, tp2_r + min_gap_r),
+        {"SESSION_"},
+    )
 
-    if tp2 is None:
-        tp2 = unique[min(1, len(unique) - 1)][1]
-    if tp3 is None:
-        tp3 = unique[min(2, len(unique) - 1)][1]
-
-    raw_targets = [float(tp1), float(tp2), float(tp3)]
-    if side == "LONG":
-        ordered_targets = sorted(raw_targets)
-    else:
-        ordered_targets = sorted(raw_targets, reverse=True)
-    tp1, tp2, tp3 = ordered_targets
+    target_rs = [tp1_r, tp2_r, tp3_r]
+    for idx in range(1, len(target_rs)):
+        target_rs[idx] = max(target_rs[idx], target_rs[idx - 1] + min_gap_r)
+    if target_rs[-1] > cap_r:
+        return None
+    tp1, tp2, tp3 = [_r_to_price(side, entry, risk, r_value) for r_value in target_rs]
 
     if side == "LONG":
         if not (tp1 > entry and tp2 > entry and tp3 > entry):
             return None
+        if not (tp1 < tp2 < tp3):
+            return None
     else:
         if not (tp1 < entry and tp2 < entry and tp3 < entry):
+            return None
+        if not (tp1 > tp2 > tp3):
             return None
 
     rr_tp2 = abs(tp2 - entry) / risk
@@ -553,6 +588,8 @@ def _pick_take_profits(side: str, entry: float, sl: float, levels: Dict[str, flo
         "tp2": float(tp2),
         "tp3": float(tp3),
         "tp1_label": tp1_name,
+        "tp2_label": tp2_name,
+        "tp3_label": tp3_name,
     }
 
 

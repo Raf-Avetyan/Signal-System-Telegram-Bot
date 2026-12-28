@@ -65,6 +65,7 @@ from config import (
     LATE_CONFIRM_MAX_EMA2_ATR_DISTANCE_BY_TF,
     LATE_CONFIRM_MAX_BODY_ATR_BY_TF,
     SCALP_RELAX_MIN_SCORE_DELTA,
+    SCALP_RELAX_HARD_MIN_SCORE_DELTA,
     SCALP_RELAX_VOL_MIN_MULT,
     SCALP_RELAX_VOL_MAX_MULT,
     SCALP_RELAX_COUNTERTREND_EXTRA,
@@ -1267,6 +1268,8 @@ def simulate_timeframe(tf: str, days: int, macro_trend_series: pd.Series, trend_
                 min_score_tf = max(0, int(min_score_tf) - int(SCALP_RELAX_MIN_SCORE_DELTA))
             min_score_tf = max(0, int(min_score_tf) + score_delta + tuning_delta)
             hard_min_score_tf = int(SCALP_HARD_MIN_SCORE_BY_TF.get(tf, 0))
+            if relaxed:
+                hard_min_score_tf = max(0, hard_min_score_tf - int(SCALP_RELAX_HARD_MIN_SCORE_DELTA))
             min_score_tf = max(min_score_tf, hard_min_score_tf)
             momentum_exit_min = int(SCALP_MOMENTUM_EXIT_MIN_SCORE_BY_TF.get(tf, 0))
             trigger_label = str(evt.get("trigger_label") or evt.get("trigger") or "Momentum Exit")

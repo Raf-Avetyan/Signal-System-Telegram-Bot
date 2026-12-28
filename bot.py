@@ -47,7 +47,7 @@ from config import (
     SCALP_HARD_MIN_SCORE_BY_TF, SCALP_MOMENTUM_EXIT_MIN_SCORE_BY_TF,
     SCALP_ALLOWED_SESSIONS_BY_TF, SCALP_RELAXED_FILTERS,
     SCALP_TREND_FILTER_MODE_BY_TF, SCALP_COUNTERTREND_MIN_SCORE_BY_TF,
-    SCALP_RELAX_MIN_SCORE_DELTA, SCALP_RELAX_VOL_MIN_MULT,
+    SCALP_RELAX_MIN_SCORE_DELTA, SCALP_RELAX_HARD_MIN_SCORE_DELTA, SCALP_RELAX_VOL_MIN_MULT,
     SCALP_RELAX_VOL_MAX_MULT, SCALP_RELAX_COUNTERTREND_EXTRA,
     SCALP_RELAX_ALLOW_OFFSESSION, SCALP_REGIME_SWITCHING,
     SCALP_REGIME_PROFILES, SCALP_SELF_TUNING_ENABLED,
@@ -5591,7 +5591,9 @@ class PonchBot:
             rate = float(self.last_bitget_btc_funding or 0.0)
         except Exception:
             rate = 0.0
-        if abs(rate) < float(BITGET_FUNDING_SCORE_THRESHOLD or 0.0):
+        score_threshold = self._normalize_funding_threshold(BITGET_FUNDING_SCORE_THRESHOLD)
+        extreme_threshold = self._normalize_funding_threshold(BITGET_FUNDING_EXTREME_THRESHOLD)
+        if abs(rate) < score_threshold:
             return {"score_delta": 0, "reason": "", "block": False, "block_reason": ""}
 
         side = str(side or "").upper()
@@ -5607,7 +5609,7 @@ class PonchBot:
             else:
                 score_delta = -int(BITGET_FUNDING_SCORE_BONUS)
                 reason = f"Bitget BTC funding leans against LONG ({rate:+.6f})"
-                if abs(rate) >= float(BITGET_FUNDING_EXTREME_THRESHOLD or 0.0) and int(score) < int(BITGET_FUNDING_COUNTER_BLOCK_SCORE):
+                if abs(rate) >= extreme_threshold and int(score) < int(BITGET_FUNDING_COUNTER_BLOCK_SCORE):
                     block = True
                     block_reason = f"Bitget BTC funding is strongly long-crowded ({rate:+.6f})"
         elif side == "SHORT":
@@ -5617,7 +5619,7 @@ class PonchBot:
             else:
                 score_delta = -int(BITGET_FUNDING_SCORE_BONUS)
                 reason = f"Bitget BTC funding leans against SHORT ({rate:+.6f})"
-                if abs(rate) >= float(BITGET_FUNDING_EXTREME_THRESHOLD or 0.0) and int(score) < int(BITGET_FUNDING_COUNTER_BLOCK_SCORE):
+                if abs(rate) >= extreme_threshold and int(score) < int(BITGET_FUNDING_COUNTER_BLOCK_SCORE):
                     block = True
                     block_reason = f"Bitget BTC funding is strongly short-crowded ({rate:+.6f})"
 
@@ -5628,6 +5630,18 @@ class PonchBot:
             "block_reason": block_reason,
             "rate": rate,
         }
+
+    @staticmethod
+    def _normalize_funding_threshold(value):
+        try:
+            threshold = abs(float(value or 0.0))
+        except Exception:
+            return 0.0
+        # Operators often type funding thresholds as percent-looking decimals
+        # (0.01 meaning 0.01%). Internally rates are plain decimals (0.0001).
+        if threshold >= 0.01:
+            threshold /= 100.0
+        return threshold
 
     def _update_multi_exchange_context(self, latest_price, atr_value, symbol=SYMBOL):
         if not MULTI_EXCHANGE_CONTEXT_ENABLED:
@@ -10148,6 +10162,8 @@ class PonchBot:
             sweep_hits = self._get_recent_liquidity_sweep_hits(side, preferred_tf=tf)
             if divergence_hits or sweep_hits:
                 return ""
+            if SCALP_RELAXED_FILTERS and str(tf) in {"5m", "15m"}:
+                return ""
             return f"local trend reversal ({local_trend} from {local_trend_src or tf})"
 
         macro_trend, macro_src = self._get_anchor_trend("1h")
@@ -12853,6 +12869,8 @@ class PonchBot:
                     min_score_tf = max(0, int(min_score_tf) - int(SCALP_RELAX_MIN_SCORE_DELTA))
                 min_score_tf = max(0, int(min_score_tf) + score_delta + tuning_delta)
                 hard_min_score_tf = int(SCALP_HARD_MIN_SCORE_BY_TF.get(tf, 0))
+                if relaxed_filters:
+                    hard_min_score_tf = max(0, hard_min_score_tf - int(SCALP_RELAX_HARD_MIN_SCORE_DELTA))
                 min_score_tf = max(min_score_tf, hard_min_score_tf)
                 momentum_exit_min = int(SCALP_MOMENTUM_EXIT_MIN_SCORE_BY_TF.get(tf, 0))
                 trigger_is_momentum_exit = str(trigger_label).strip().lower() == "momentum exit"

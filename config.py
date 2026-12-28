@@ -138,7 +138,7 @@ RSI_DIVERGENCE_POINTS = 2
 # 1 = TP1 hit then breakeven counts as win
 # 2 = TP2 hit then breakeven counts as win
 BREAKEVEN_WIN_MIN_TP = max(1, min(3, int(os.getenv("BREAKEVEN_WIN_MIN_TP", "2"))))
-BREAKEVEN_MOVE_AFTER_TP = max(1, min(3, int(os.getenv("BREAKEVEN_MOVE_AFTER_TP", "2"))))
+BREAKEVEN_MOVE_AFTER_TP = max(1, min(3, int(os.getenv("BREAKEVEN_MOVE_AFTER_TP", "1"))))
 BREAKEVEN_FEE_BUFFER_PCT = float(os.getenv("BREAKEVEN_FEE_BUFFER_PCT", "0.08"))
 
 # --- SCALP PARAMETERS -----------------------------------------------
@@ -150,10 +150,10 @@ TP3_ATR_MULT = 2.1   # 30% allocation
 
 # Per-timeframe risk model (overrides global multipliers above when present)
 TIMEFRAME_RISK_MULTIPLIERS = {
-    "5m":  {"sl": 3.2, "tp1": 1.10, "tp2": 1.90, "tp3": 2.80},
-    "15m": {"sl": 3.0, "tp1": 1.25, "tp2": 2.10, "tp3": 3.00},
-    "1h":  {"sl": 2.3, "tp1": 1.10, "tp2": 1.75, "tp3": 2.45},
-    "4h":  {"sl": 2.1, "tp1": 1.25, "tp2": 1.95, "tp3": 2.70},
+    "5m":  {"sl": 2.4, "tp1": 1.20, "tp2": 2.40, "tp3": 3.60},
+    "15m": {"sl": 2.2, "tp1": 1.30, "tp2": 2.50, "tp3": 3.80},
+    "1h":  {"sl": 2.0, "tp1": 1.20, "tp2": 2.30, "tp3": 3.40},
+    "4h":  {"sl": 1.9, "tp1": 1.20, "tp2": 2.30, "tp3": 3.50},
 }
 
 BITUNIX_LIQUIDATION_SAFETY_ENABLED = os.getenv("BITUNIX_LIQUIDATION_SAFETY_ENABLED", "true").strip().lower() == "true"
@@ -166,7 +166,7 @@ BITUNIX_LIQUIDATION_MAX_LEVERAGE_BY_TF = {
 }
 
 # Smart Money Liquidity
-SMART_MONEY_ENABLED = True
+SMART_MONEY_ENABLED = False
 SMART_MONEY_EXECUTION_TFS = ["15m"]
 SMART_MONEY_RISK_PCT = 1.0
 SMART_MONEY_MAX_TRADES_PER_DAY = 3
@@ -181,6 +181,10 @@ SMART_MONEY_OB_LOOKBACK = 24
 SMART_MONEY_DISPLACEMENT_BODY_ATR = 0.60
 SMART_MONEY_SL_BUFFER_ATR = 0.20
 SMART_MONEY_MIN_RR = float(os.getenv("SMART_MONEY_MIN_RR", "2.5"))
+SMART_MONEY_MIN_TP1_R = float(os.getenv("SMART_MONEY_MIN_TP1_R", "0.8"))
+SMART_MONEY_MIN_TARGET_GAP_R = float(os.getenv("SMART_MONEY_MIN_TARGET_GAP_R", "0.35"))
+SMART_MONEY_MAX_TP3_R = float(os.getenv("SMART_MONEY_MAX_TP3_R", "4.0"))
+SMART_MONEY_MAX_TP3_DISTANCE_PCT = float(os.getenv("SMART_MONEY_MAX_TP3_DISTANCE_PCT", "3.0"))
 SMART_MONEY_TP_SPLITS = (
     float(os.getenv("SMART_MONEY_TP1_SPLIT", "0.15")),
     float(os.getenv("SMART_MONEY_TP2_SPLIT", "0.25")),
@@ -259,7 +263,7 @@ HTF_PULLBACK_RSI_SHORT_MIN = {
     "4h": 56,
 }
 HTF_PULLBACK_RSI_CONFIRM = 52
-ONE_H_RECLAIM_ENABLED = False
+ONE_H_RECLAIM_ENABLED = os.getenv("ONE_H_RECLAIM_ENABLED", "false").strip().lower() == "true"
 ONE_H_RECLAIM_LOOKBACK = 10
 ONE_H_RECLAIM_RSI_LONG_MAX = 44
 ONE_H_RECLAIM_RSI_SHORT_MIN = 56
@@ -279,12 +283,13 @@ SCALP_OPEN_ALERT_COOLDOWN = 1800
 
 # Optional live relaxation layer for scalp filters.
 # Keeps core logic unchanged, but softens entry gates when enabled.
-SCALP_RELAXED_FILTERS = True
-SCALP_RELAX_MIN_SCORE_DELTA = 2
-SCALP_RELAX_VOL_MIN_MULT = 0.75
-SCALP_RELAX_VOL_MAX_MULT = 1.25
-SCALP_RELAX_COUNTERTREND_EXTRA = 2
-SCALP_RELAX_ALLOW_OFFSESSION = True
+SCALP_RELAXED_FILTERS = os.getenv("SCALP_RELAXED_FILTERS", "true").strip().lower() == "true"
+SCALP_RELAX_MIN_SCORE_DELTA = int(os.getenv("SCALP_RELAX_MIN_SCORE_DELTA", "2"))
+SCALP_RELAX_HARD_MIN_SCORE_DELTA = int(os.getenv("SCALP_RELAX_HARD_MIN_SCORE_DELTA", "1"))
+SCALP_RELAX_VOL_MIN_MULT = float(os.getenv("SCALP_RELAX_VOL_MIN_MULT", "0.75"))
+SCALP_RELAX_VOL_MAX_MULT = float(os.getenv("SCALP_RELAX_VOL_MAX_MULT", "1.25"))
+SCALP_RELAX_COUNTERTREND_EXTRA = int(os.getenv("SCALP_RELAX_COUNTERTREND_EXTRA", "2"))
+SCALP_RELAX_ALLOW_OFFSESSION = os.getenv("SCALP_RELAX_ALLOW_OFFSESSION", "true").strip().lower() == "true"
 
 # Scalp trend filter:
 # - "hard": block all counter-trend scalp confirms
@@ -305,13 +310,13 @@ REVERSAL_OVERRIDE_ENABLED = True
 REVERSAL_OVERRIDE_MIN_SCORE = 6
 REVERSAL_OVERRIDE_MIN_PROOFS = 2
 WEEKEND_TRADING_ENABLED = os.getenv("WEEKEND_TRADING_ENABLED", "true").strip().lower() == "true"
-BOS_GUARD_ENABLED = True
+BOS_GUARD_ENABLED = os.getenv("BOS_GUARD_ENABLED", "false").strip().lower() == "true"
 BOS_GUARD_SWING_LOOKBACK = 6
 BOS_GUARD_RECENT_BARS = 4
 BOS_GUARD_RECLAIM_BARS = 3
 STRUCTURE_GUARD_MODE_BY_TF = {
     "5m": "soft",
-    "15m": "hard",
+    "15m": os.getenv("STRUCTURE_GUARD_MODE_15M", "soft").strip().lower(),
     "4h": "off",
 }
 RSI_PULLBACK_SCALP_ENABLED = True
@@ -335,10 +340,10 @@ SCALP_MIN_SCORE_BY_TF = {
     "4h": 1,
 }
 SCALP_HARD_MIN_SCORE_BY_TF = {
-    "5m": 4,
+    "5m": 3,
     "15m": 2,
-    "1h": 2,
-    "4h": 3,
+    "1h": 1,
+    "4h": 2,
 }
 SCALP_MOMENTUM_EXIT_MIN_SCORE_BY_TF = {
     "5m": 4,
@@ -367,10 +372,10 @@ SCALP_REGIME_PROFILES = {
 SCALP_SELF_TUNING_ENABLED = True
 SCALP_SELF_TUNE_LOOKBACK = 25
 SCALP_SELF_TUNE_MIN_CLOSED = 12
-SCALP_SELF_TUNE_LOW_WR = 54.0
-SCALP_SELF_TUNE_HIGH_WR = 75.0
-SCALP_SELF_TUNE_LOW_AVGR = -0.08
-SCALP_SELF_TUNE_HIGH_AVGR = 0.10
+SCALP_SELF_TUNE_LOW_WR = float(os.getenv("SCALP_SELF_TUNE_LOW_WR", "45.0"))
+SCALP_SELF_TUNE_HIGH_WR = float(os.getenv("SCALP_SELF_TUNE_HIGH_WR", "75.0"))
+SCALP_SELF_TUNE_LOW_AVGR = float(os.getenv("SCALP_SELF_TUNE_LOW_AVGR", "-0.20"))
+SCALP_SELF_TUNE_HIGH_AVGR = float(os.getenv("SCALP_SELF_TUNE_HIGH_AVGR", "0.10"))
 
 # Exposure control for overlapping scalp positions.
 SCALP_EXPOSURE_ENABLED = True
@@ -412,7 +417,7 @@ SESSION_SCALP_MODE = {
 
 # Order-flow safety filter for scalp confirmations
 ORDERFLOW_SAFETY_ENABLED = True
-ORDERFLOW_ANOMALY_SCORE_MIN = 8
+ORDERFLOW_ANOMALY_SCORE_MIN = int(os.getenv("ORDERFLOW_ANOMALY_SCORE_MIN", "7"))
 ORDERFLOW_OI_PCT_ANOMALY = 1.5      # absolute OI change (%)
 ORDERFLOW_LIQ_ANOMALY_USD = 1200000 # liquidation spike threshold
 
