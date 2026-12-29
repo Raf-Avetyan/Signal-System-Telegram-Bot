@@ -303,7 +303,7 @@ def parse_gemini_trade_instruction(api_key, model, user_text, context_text):
         },
     }
     try:
-        resp = requests.post(url, params={"key": api_key}, json=payload, timeout=25)
+        resp = requests.post(url, params={"key": api_key}, json=payload, timeout=90)
         resp.raise_for_status()
         data = resp.json()
         text = (
@@ -364,7 +364,7 @@ def ask_gemini_trade_question(api_key, model, user_text, context_text):
         },
     }
     try:
-        resp = requests.post(url, params={"key": api_key}, json=payload, timeout=25)
+        resp = requests.post(url, params={"key": api_key}, json=payload, timeout=90)
         resp.raise_for_status()
         data = resp.json()
         text = (
@@ -417,7 +417,7 @@ def ask_gemini_trade_question_with_image(api_key, model, user_text, context_text
         },
     }
     try:
-        resp = requests.post(url, params={"key": api_key}, json=payload, timeout=40)
+        resp = requests.post(url, params={"key": api_key}, json=payload, timeout=90)
         resp.raise_for_status()
         data = resp.json()
         text = (
