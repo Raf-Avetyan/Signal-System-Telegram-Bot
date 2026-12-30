@@ -1,4 +1,4 @@
-﻿# Ponch Signal System - Main Bot
+# Ponch Signal System - Main Bot
 
 """
 Main entry point. Monitors BTCUSDT across multiple timeframes,
@@ -3866,7 +3866,7 @@ class PonchBot:
         channel_15m = tf_15m.get("channel_signal") or {}
         atr_15m = float(tf_15m.get("atr") or current_price * 0.0025)
         close_15m = float(tf_15m.get("close") or current_price)
-        zone_pad = max(current_price * 0.00045, atr_15m * 0.08)
+        zone_pad = max(current_price * 0.0012, atr_15m * 0.25)
         in_zone = (entry_low - zone_pad) <= current_price <= (entry_high + zone_pad)
 
         bullish_bias = bias_15m in {"Bullish", "Trending Bullish"} or bias_1h in {"Bullish", "Trending Bullish"}
@@ -3877,14 +3877,14 @@ class PonchBot:
         channel_long = str(channel_15m.get("side") or "").upper() == "LONG"
 
         if side == "LONG" and kind in {"pullback", "major_flush"}:
-            return in_zone and (reclaim_long or bullish_bias or close_15m >= entry_mid)
+            return in_zone and (reclaim_long or channel_long or bullish_bias or close_15m >= entry_mid)
         if side == "SHORT" and kind in {"rejection", "major_squeeze"}:
-            return in_zone and (channel_short or bearish_bias or close_15m <= entry_mid)
+            return in_zone and (reclaim_short or channel_short or bearish_bias or close_15m <= entry_mid)
         if side == "LONG" and kind == "breakout":
-            return current_price >= entry_low and close_15m >= entry_low and bullish_bias
+            return current_price >= (entry_low - zone_pad) and (close_15m >= entry_low or bullish_bias or reclaim_long or channel_long)
         if side == "SHORT" and kind == "breakdown":
-            return current_price <= entry_high and close_15m <= entry_high and (reclaim_short or bearish_bias)
-        return in_zone and (channel_long or channel_short or bullish_bias or bearish_bias)
+            return current_price <= (entry_high + zone_pad) and (close_15m <= entry_high or bearish_bias or reclaim_short or channel_short)
+        return in_zone
 
     def _send_scenario_execution_signal(
         self,
